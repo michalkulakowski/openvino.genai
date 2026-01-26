@@ -16,6 +16,8 @@
 #include "speecht5_tts_decoder.hpp"
 #include "utils.hpp"
 
+#define DEBUG_PRINT(X) do { std::cerr << "[ DEBUG ] " << X << "\n"; } while(false)
+
 namespace {
 
 ov::InferRequest init_model(const std::filesystem::path& models_path,
@@ -128,6 +130,7 @@ void SpeechT5TTSImpl::init_model_config_params(const std::filesystem::path& root
 Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::string>& texts,
                                                     const ov::Tensor& speaker_embedding,
                                                     const SpeechGenerationConfig& generation_config) {
+    DEBUG_PRINT("1" );
     const ov::Tensor& used_speaker_embedding = speaker_embedding ? speaker_embedding : get_default_speaker_embedding();
 
     Text2SpeechDecodedResults gen_speech_res;
@@ -135,6 +138,7 @@ Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::strin
     auto& tokenization_durations = gen_speech_res.perf_metrics.raw_metrics.tokenization_durations;
     const auto generation_start = std::chrono::steady_clock::now();
     for (const auto& text : texts) {
+        DEBUG_PRINT("2" );
         const auto tokenization_start = std::chrono::steady_clock::now();
         auto tokens = m_tokenizer.encode(text);
         const auto tokenization_end = std::chrono::steady_clock::now();
@@ -144,6 +148,7 @@ Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::strin
 
         const auto infer_start = std::chrono::steady_clock::now();
         RawPerfMetrics raw_perf_metrics;
+        DEBUG_PRINT("3" );
         auto [last_hidden_state, encoder_attention_mask] = encode(m_encoder, input_ids, raw_perf_metrics);
 
         auto last_hidden_state_len = static_cast<float>(last_hidden_state.get_shape()[1]);
@@ -151,16 +156,17 @@ Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::strin
 
         int64_t maxlen = static_cast<int64_t>(last_hidden_state_len * generation_config.maxlenratio / reduction_factor);
         int64_t minlen = static_cast<int64_t>(last_hidden_state_len * generation_config.minlenratio / reduction_factor);
-
+        DEBUG_PRINT("4");
         // prepare inputs for decoder
         std::vector<float> zeros(bsz * 1 * m_num_mel_bins, 0.0f);
         std::vector<float> empty_spectrogram;
         ov::Tensor inputs_embeds(ov::element::f32, ov::Shape{bsz, 1, m_num_mel_bins}, zeros.data());
         ov::Tensor spectrogram(ov::element::f32, ov::Shape{0, bsz, 2, m_num_mel_bins}, empty_spectrogram.data());
-
+        DEBUG_PRINT("5");
         int64_t iter = 0;
         // decoder loop
         while (true) {
+            DEBUG_PRINT("6");
             iter += 1;
             m_decoder->start_async(inputs_embeds,
                                    used_speaker_embedding,
@@ -170,8 +176,9 @@ Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::strin
             auto [out_seq, spectrum, prob, spectrogram_out] = m_decoder->wait();
             inputs_embeds = out_seq;
             spectrogram = spectrogram_out;
-
+            DEBUG_PRINT("7");
             if (iter < minlen) {
+                DEBUG_PRINT("8");
                 continue;
             }
 
@@ -180,26 +187,29 @@ Text2SpeechDecodedResults SpeechT5TTSImpl::generate(const std::vector<std::strin
             auto prob_values = prob.data<float>();
             float prob_sum = std::accumulate(prob_values, prob_values + prob.get_size(), 0.0f);
             bool found_spectrum = ((prob_sum >= generation_config.threshold) || (iter >= maxlen));
-
+            DEBUG_PRINT("9");
             if (found_spectrum) {
+                DEBUG_PRINT("10");
                 // refine spectrogram using postnet
                 auto postnet_spectrogram = postnet(m_postnet, spectrogram, raw_perf_metrics);
                 spectrogram = postnet_spectrogram;
                 break;
             }
         }
+        DEBUG_PRINT("11");
         auto waveform = vocoder(m_vocoder, spectrogram, raw_perf_metrics);
 
         gen_speech_res.perf_metrics.num_generated_samples += waveform.get_size();
 
         gen_speech_res.speeches.push_back(waveform);
         m_decoder->reset_state();
+        DEBUG_PRINT("12");
     }
-
+    DEBUG_PRINT("13");
     const auto generation_end = std::chrono::steady_clock::now();
     gen_speech_res.perf_metrics.raw_metrics.generate_durations.emplace_back(
         PerfMetrics::get_microsec(generation_end - generation_start));
-
+    DEBUG_PRINT("14");
     gen_speech_res.perf_metrics.evaluate_statistics();
     m_perf_metrics = gen_speech_res.perf_metrics;
     return gen_speech_res;
