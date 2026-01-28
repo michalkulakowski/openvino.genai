@@ -16,7 +16,7 @@
 #include "speecht5_tts_decoder.hpp"
 #include "utils.hpp"
 
-#define DEBUG_PRINT(X) do { std::cerr << "[ DEBUG ] " << X << "\n"; } while(false)
+#define DEBUG_PRINT(X) std::cout << "[ DEBUG ] " << X << "\n";
 
 namespace {
 
@@ -48,6 +48,7 @@ ov::InferRequest init_model(const std::filesystem::path& models_path,
 std::tuple<ov::Tensor, ov::Tensor> encode(ov::InferRequest& request,
                                           const ov::Tensor& input_ids,
                                           ov::genai::RawPerfMetrics& raw_metrics) {
+    DEBUG_PRINT("11" );
     request.set_tensor("input_ids", input_ids);
 
     const auto infer_start = std::chrono::steady_clock::now();
@@ -57,11 +58,13 @@ std::tuple<ov::Tensor, ov::Tensor> encode(ov::InferRequest& request,
     auto last_hidden_state = request.get_tensor("last_hidden_state");
     auto encoder_attention_mask = request.get_tensor("encoder_attention_mask");
     return std::make_tuple(last_hidden_state, encoder_attention_mask);
+    DEBUG_PRINT("12" );
 }
 
 ov::Tensor postnet(ov::InferRequest& request,
                    const ov::Tensor& raw_spectrogram,
                    ov::genai::RawPerfMetrics& raw_metrics) {
+    DEBUG_PRINT("21" );
     request.set_tensor("raw_spectrogram", raw_spectrogram);
 
     const auto infer_start = std::chrono::steady_clock::now();
@@ -70,9 +73,11 @@ ov::Tensor postnet(ov::InferRequest& request,
 
     auto postnet_spectrogram = request.get_tensor("postnet_spectrogram");
     return postnet_spectrogram;
+    DEBUG_PRINT("22" );
 }
 
 ov::Tensor vocoder(ov::InferRequest& request, const ov::Tensor& spectrogram, ov::genai::RawPerfMetrics& raw_metrics) {
+    DEBUG_PRINT("31" );
     request.set_tensor("spectrogram", spectrogram);
 
     const auto infer_start = std::chrono::steady_clock::now();
@@ -80,6 +85,7 @@ ov::Tensor vocoder(ov::InferRequest& request, const ov::Tensor& spectrogram, ov:
     const auto infer_ms = ov::genai::PerfMetrics::get_microsec(std::chrono::steady_clock::now() - infer_start);
 
     auto waveform = request.get_tensor("waveform");
+    DEBUG_PRINT("32" );
     return waveform;
 }
 
